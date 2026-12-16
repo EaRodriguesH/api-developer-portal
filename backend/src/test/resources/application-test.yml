@@ -1,0 +1,19 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:devportal_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
+
+app:
+  security:
+    admin-key: test-portal-admin-key-1234567890
+  rate-limit:
+    backend: memory
+    window-seconds: 60
+  webhooks:
+    dispatcher-enabled: false
+    allow-loopback-targets: true

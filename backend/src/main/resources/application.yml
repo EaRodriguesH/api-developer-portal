@@ -1,0 +1,53 @@
+server:
+  port: ${SERVER_PORT:8093}
+  forward-headers-strategy: native
+
+spring:
+  application:
+    name: api-developer-portal
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:h2:mem:devportal;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH}
+    username: ${SPRING_DATASOURCE_USERNAME:sa}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:127.0.0.1}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      timeout: 2s
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+app:
+  security:
+    admin-key: ${APP_ADMIN_KEY:}
+  rate-limit:
+    backend: ${APP_RATE_LIMIT_BACKEND:redis}
+    window-seconds: ${APP_RATE_LIMIT_WINDOW_SECONDS:60}
+  webhooks:
+    dispatcher-enabled: ${APP_WEBHOOKS_DISPATCHER_ENABLED:true}
+    poll-interval-ms: ${APP_WEBHOOKS_POLL_INTERVAL_MS:2000}
+    max-attempts: ${APP_WEBHOOKS_MAX_ATTEMPTS:4}
+    timeout-ms: ${APP_WEBHOOKS_TIMEOUT_MS:3000}
+    allow-loopback-targets: ${APP_WEBHOOKS_ALLOW_LOOPBACK_TARGETS:false}

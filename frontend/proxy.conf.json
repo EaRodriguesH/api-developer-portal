@@ -1,0 +1,6 @@
+{
+  "/api": { "target": "http://127.0.0.1:8093", "secure": false },
+  "/actuator": { "target": "http://127.0.0.1:8093", "secure": false },
+  "/swagger-ui": { "target": "http://127.0.0.1:8093", "secure": false },
+  "/v3": { "target": "http://127.0.0.1:8093", "secure": false }
+}
