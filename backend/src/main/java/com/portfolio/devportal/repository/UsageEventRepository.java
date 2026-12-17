@@ -6,6 +6,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.List;
 
 public interface UsageEventRepository extends JpaRepository<UsageEventEntity, Long> {
-    long countByAppIdAndBillingMonth(Long appId, String billingMonth);
+    long countByAppIdAndBillingMonthAndStatusCodeLessThan(Long appId, String billingMonth, int statusCode);
     List<UsageEventEntity> findTop50ByAppIdOrderByCreatedAtDescIdDesc(Long appId);
 }

@@ -9,8 +9,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.net.InetAddress;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -18,7 +16,10 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 @Service
 public class DeveloperPortalService {
@@ -32,9 +33,11 @@ public class DeveloperPortalService {
     private final WebhookEndpointRepository webhookEndpointRepository;
     private final WebhookDeliveryRepository webhookDeliveryRepository;
     private final DistributedQuotaRateLimiter rateLimiter;
+    private final AppConfig.RateLimitProperties rateLimitProperties;
     private final AppConfig.WebhookProperties webhookProperties;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final ConcurrentHashMap<String, Boolean> emittedLimitAlerts = new ConcurrentHashMap<>();
 
     public DeveloperPortalService(DeveloperAppRepository appRepository,
                                   ApiKeyRepository keyRepository,
@@ -42,6 +45,7 @@ public class DeveloperPortalService {
                                   WebhookEndpointRepository webhookEndpointRepository,
                                   WebhookDeliveryRepository webhookDeliveryRepository,
                                   DistributedQuotaRateLimiter rateLimiter,
+                                  AppConfig.RateLimitProperties rateLimitProperties,
                                   AppConfig.WebhookProperties webhookProperties,
                                   ObjectMapper objectMapper,
                                   Clock clock) {
@@ -51,6 +55,7 @@ public class DeveloperPortalService {
         this.webhookEndpointRepository = webhookEndpointRepository;
         this.webhookDeliveryRepository = webhookDeliveryRepository;
         this.rateLimiter = rateLimiter;
+        this.rateLimitProperties = rateLimitProperties;
         this.webhookProperties = webhookProperties;
         this.objectMapper = objectMapper;
         this.clock = clock;
@@ -75,7 +80,7 @@ public class DeveloperPortalService {
         String month = currentBillingMonth();
         return appRepository.findAll().stream()
                 .sorted(Comparator.comparing(DeveloperAppEntity::getId))
-                .map(a -> toAppResponse(a, usageRepository.countByAppIdAndBillingMonth(a.getId(), month)))
+                .map(a -> toAppResponse(a, usageRepository.countByAppIdAndBillingMonthAndStatusCodeLessThan(a.getId(), month, 400)))
                 .toList();
     }
 
@@ -160,6 +165,7 @@ public class DeveloperPortalService {
 
     @Transactional
     public GatewayOutcome executeMeteredGatewayCall(String rawApiKey, String endpointName) {
+        long startNanos = System.nanoTime();
         if (rawApiKey == null || rawApiKey.isBlank()) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "API Key Required", "Provide a valid X-API-Key header");
         }
@@ -182,23 +188,49 @@ public class DeveloperPortalService {
         );
 
         int statusCode = permit.allowed() ? 200 : 429;
+        int latencyMs = (int) Math.max(0L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos));
         usageRepository.save(new UsageEventEntity(
-                app.getId(), key.getKeyId(), endpointName, statusCode, 12, month, now
+                app.getId(), key.getKeyId(), endpointName, statusCode, latencyMs, month, now
         ));
 
         if (!permit.allowed()) {
-            enqueueWebhooks(app, "MONTHLY_QUOTA_EXCEEDED".equals(permit.rejectReason()) ? "quota.exceeded" : "rate_limit.exceeded",
-                    Map.of("appCode", app.getAppCode(), "keyId", key.getKeyId(), "reason", permit.rejectReason()), now);
+            boolean isQuota = "MONTHLY_QUOTA_EXCEEDED".equals(permit.rejectReason());
+            String eventType = isQuota ? "quota.exceeded" : "rate_limit.exceeded";
+            Instant dedupSince;
+            String dedupKey;
+            if (isQuota) {
+                dedupSince = now.atZone(ZoneOffset.UTC).withDayOfMonth(1).truncatedTo(ChronoUnit.DAYS).toInstant();
+                dedupKey = app.getId() + ":" + eventType + ":" + month;
+            } else {
+                long windowSec = Math.max(1L, rateLimitProperties.windowSeconds());
+                long bucket = now.getEpochSecond() / windowSec;
+                dedupSince = Instant.ofEpochSecond(bucket * windowSec);
+                dedupKey = app.getId() + ":" + eventType + ":" + bucket;
+            }
+            if (shouldEmitLimitAlert(app.getId(), eventType, dedupSince, dedupKey)) {
+                enqueueWebhooks(app, eventType,
+                        Map.of("appCode", app.getAppCode(), "keyId", key.getKeyId(), "reason", permit.rejectReason()), now);
+            }
             return new GatewayOutcome(429, app.getAppCode(), key.getKeyId(), permit, permit.rejectReason());
         }
         return new GatewayOutcome(200, app.getAppCode(), key.getKeyId(), permit, "OK");
+    }
+
+    private boolean shouldEmitLimitAlert(Long appId, String eventType, Instant dedupSince, String dedupKey) {
+        if (emittedLimitAlerts.size() > 10_000) {
+            emittedLimitAlerts.clear();
+        }
+        if (emittedLimitAlerts.putIfAbsent(dedupKey, Boolean.TRUE) != null) {
+            return false;
+        }
+        return !webhookDeliveryRepository.existsByAppIdAndEventTypeAndCreatedAtGreaterThanEqual(appId, eventType, dedupSince);
     }
 
     @Transactional(readOnly = true)
     public UsageSummaryResponse getUsage(String appCode) {
         DeveloperAppEntity app = findAppOrThrow(appCode);
         String month = currentBillingMonth();
-        long used = usageRepository.countByAppIdAndBillingMonth(app.getId(), month);
+        long used = usageRepository.countByAppIdAndBillingMonthAndStatusCodeLessThan(app.getId(), month, 400);
         List<UsageEventResponse> recent = usageRepository.findTop50ByAppIdOrderByCreatedAtDescIdDesc(app.getId()).stream()
                 .map(u -> new UsageEventResponse(u.getId(), u.getKeyId(), u.getEndpoint(),
                         u.getStatusCode(), u.getLatencyMs(), u.getBillingMonth(), u.getCreatedAt()))
@@ -255,29 +287,7 @@ public class DeveloperPortalService {
     }
 
     private String validateWebhookUrl(String url) {
-        try {
-            URI uri = URI.create(url);
-            String scheme = uri.getScheme();
-            String host = uri.getHost();
-            if (scheme == null || (!scheme.equalsIgnoreCase("http") && !scheme.equalsIgnoreCase("https")) || host == null || host.isBlank()) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid Webhook URL", "Webhook targetUrl must be a valid http(s) URL");
-            }
-            if (!webhookProperties.allowLoopbackTargets()) {
-                String lowerHost = host.toLowerCase(Locale.ROOT);
-                if (lowerHost.equals("localhost") || lowerHost.endsWith(".local")) {
-                    throw new ApiException(HttpStatus.BAD_REQUEST, "Unsafe Webhook Target", "Loopback or local webhook targets are blocked");
-                }
-                InetAddress addr = InetAddress.getByName(host);
-                if (addr.isLoopbackAddress() || addr.isAnyLocalAddress() || addr.isLinkLocalAddress() || addr.isSiteLocalAddress()) {
-                    throw new ApiException(HttpStatus.BAD_REQUEST, "Unsafe Webhook Target", "Private or loopback IP webhook targets are blocked");
-                }
-            }
-            return url;
-        } catch (ApiException ex) {
-            throw ex;
-        } catch (Exception ex) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid Webhook URL", "Unable to parse or resolve webhook URL");
-        }
+        return WebhookUrlValidator.validate(url, webhookProperties.allowLoopbackTargets());
     }
 
     private DeveloperAppEntity findAppOrThrow(String appCode) {

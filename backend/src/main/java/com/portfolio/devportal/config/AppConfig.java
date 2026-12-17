@@ -38,7 +38,13 @@ public class AppConfig {
 
     @Bean
     public RestClient webhookRestClient(WebhookProperties props) {
-        SimpleClientHttpRequestFactory rf = new SimpleClientHttpRequestFactory();
+        SimpleClientHttpRequestFactory rf = new SimpleClientHttpRequestFactory() {
+            @Override
+            protected void prepareConnection(java.net.HttpURLConnection connection, String httpMethod) throws java.io.IOException {
+                super.prepareConnection(connection, httpMethod);
+                connection.setInstanceFollowRedirects(false);
+            }
+        };
         rf.setConnectTimeout(props.timeoutMs());
         rf.setReadTimeout(props.timeoutMs());
         return RestClient.builder().requestFactory(rf).build();

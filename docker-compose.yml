@@ -34,14 +34,14 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
       APP_ADMIN_KEY: ${APP_ADMIN_KEY:?Set APP_ADMIN_KEY in .env}
-      APP_WEBHOOK_ALLOW_PRIVATE_URLS: ${APP_WEBHOOK_ALLOW_PRIVATE_URLS:-false}
+      APP_WEBHOOKS_ALLOW_LOOPBACK_TARGETS: ${APP_WEBHOOKS_ALLOW_LOOPBACK_TARGETS:-false}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8093/actuator/health | grep -q UP"]
       interval: 10s
       timeout: 5s
       retries: 12

@@ -58,17 +58,24 @@ public class WebhookDispatcherService {
 
     public int dispatchDueOnce() {
         Instant now = clock.instant();
-        // Short transaction to load due deliveries
+        Instant leaseUntil = now.plusSeconds(Math.max(30L, (properties.timeoutMs() / 1000L) + 15L));
+        // Short transaction to claim due deliveries with IN_PROGRESS + lease
         List<DispatchTask> tasks = txTemplate.execute(status -> {
             List<WebhookDeliveryEntity> due = deliveryRepository.findDueForUpdate(now, PageRequest.of(0, 20));
             List<DispatchTask> out = new ArrayList<>();
             for (WebhookDeliveryEntity d : due) {
                 WebhookEndpointEntity ep = endpointRepository.findById(d.getEndpointId()).orElse(null);
                 if (ep != null && ep.isActive()) {
+                    d.markInProgress(leaseUntil);
+                    deliveryRepository.save(d);
                     out.add(new DispatchTask(d.getId(), d.getDeliveryId(), d.getEventType(), d.getPayloadJson(),
                             ep.getTargetUrl(), ep.getSigningSecret()));
+                } else {
+                    d.markFailed(null, "Webhook endpoint inactive or deleted", properties.maxAttempts(), now);
+                    deliveryRepository.save(d);
                 }
             }
+            deliveryRepository.flush();
             return out;
         });
 
@@ -82,6 +89,8 @@ public class WebhookDispatcherService {
             String error = null;
             boolean ok = false;
             try {
+                // Re-validate target URL and all resolved IPs at dispatch time (mitigates DNS rebinding)
+                WebhookUrlValidator.validate(task.targetUrl(), properties.allowLoopbackTargets());
                 long ts = clock.instant().getEpochSecond();
                 String signature = WebhookSigner.signHeader(task.signingSecret(), ts, task.payloadJson());
                 ResponseEntity<Void> resp = restClient.post()

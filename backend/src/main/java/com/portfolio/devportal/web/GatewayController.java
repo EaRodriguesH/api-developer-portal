@@ -22,6 +22,10 @@ public class GatewayController {
     public ResponseEntity<Object> fetchMeteredResource(
             @PathVariable String resource,
             @RequestHeader(value = "X-API-Key", required = false) String apiKey) {
+        if (resource == null || resource.isBlank() || resource.length() > 120) {
+            throw new com.portfolio.devportal.service.ApiException(
+                    HttpStatus.BAD_REQUEST, "Invalid Resource", "Resource name must be between 1 and 120 characters");
+        }
         DeveloperPortalService.GatewayOutcome outcome = service.executeMeteredGatewayCall(apiKey, "/api/v1/gateway/data/" + resource);
         var p = outcome.permit();
         var headers = ResponseEntity.status(outcome.httpStatus())

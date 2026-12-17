@@ -10,5 +10,5 @@ WORKDIR /app
 RUN addgroup -S app && adduser -S app -G app
 COPY --from=build /app/target/*.jar app.jar
 USER app
-EXPOSE 8080
+EXPOSE 8093
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

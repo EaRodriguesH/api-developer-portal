@@ -3,7 +3,9 @@ package com.portfolio.devportal.config;
 import com.portfolio.devportal.service.ApiException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.redis.RedisSystemException;
 import org.springframework.http.*;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -59,6 +61,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Malformed JSON or invalid field type");
         pd.setTitle("Invalid Request Body");
         return ResponseEntity.badRequest().body(pd);
+    }
+
+    @ExceptionHandler({DataAccessResourceFailureException.class, RedisSystemException.class})
+    public ResponseEntity<ProblemDetail> handleBackendUnavailable(Exception ex) {
+        log.error("Backing store unavailable", ex);
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, "Rate limiter or backing store unavailable");
+        pd.setTitle("Service Unavailable");
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(pd);
     }
 
     @ExceptionHandler(Exception.class)

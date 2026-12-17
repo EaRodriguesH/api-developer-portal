@@ -76,6 +76,11 @@ public class WebhookDeliveryEntity {
     public Instant getDeliveredAt() { return deliveredAt; }
     public Instant getCreatedAt() { return createdAt; }
 
+    public void markInProgress(Instant leaseUntil) {
+        this.status = "IN_PROGRESS";
+        this.nextAttemptAt = leaseUntil;
+    }
+
     public void markDelivered(int httpStatus, Instant now) {
         this.status = "DELIVERED";
         this.attempts++;
@@ -91,6 +96,7 @@ public class WebhookDeliveryEntity {
         if (this.attempts >= maxAttempts) {
             this.status = "DEAD_LETTER";
         } else {
+            this.status = "PENDING";
             long backoffSec = (long) Math.pow(2, this.attempts) * 2L;
             this.nextAttemptAt = now.plusSeconds(backoffSec);
         }
