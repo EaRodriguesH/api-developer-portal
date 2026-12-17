@@ -181,6 +181,8 @@ class DeveloperPortalApiTest {
                 "http://169.254.169.254/latest/meta-data",
                 "http://127.0.0.1/hook",
                 "http://[::1]/hook",
+                "http://[::127.0.0.1]/hook",
+                "http://[2002:7f00:1::]/hook",
                 "http://localhost/hook"
         );
         for (String url : blocked) {

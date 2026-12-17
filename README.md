@@ -17,7 +17,7 @@ It manages developer applications, API key issuance and rotation with grace peri
 - **Usage Metering**: Records gateway calls with HTTP status code, measured latency in milliseconds, endpoint, and API key attribution; monthly quota counters (`usedCalls` / `remainingQuota`) count only accepted calls (`< 400`) so `429` rejections never consume quota.
 - **Signed Webhooks with Retry & DLQ**: Outbound deliveries carry `X-Portal-Delivery`, `X-Portal-Event`, and `X-Portal-Signature` (`t=<epochSeconds>,v1=<hmacSha256Hex>` computed over `<epochSeconds>.<payload>`). Deliveries are claimed with `IN_PROGRESS` + lease before HTTP I/O (executed outside DB transactions), limit-exceeded alerts are deduplicated per window/month, SSRF protection validates all resolved IPv4/IPv6 addresses at both registration and dispatch time (blocking loopback, RFC 1918, link-local/metadata, `0.0.0.0/8`, CGNAT `100.64.0.0/10`, IPv6 ULA `fc00::/7`, and redirects), and dead-letters can be requeued manually.
 - **Admin Security**: Default-deny `X-Admin-Key` filter with constant-time comparison, startup rejection of `<...>` placeholders, and path traversal / URL encoding normalization (`UrlPathHelper`).
-- **Angular 21 Portal**: Manage apps, issue/rotate/revoke keys, simulate metered gateway calls, inspect usage metrics and recent events, register webhook endpoints, and monitor/requeue deliveries.
+- **Angular 21 Portal**: Manage apps, issue/rotate/revoke keys, simulate metered gateway calls, inspect monthly usage totals, register webhook endpoints, and view recent delivery statuses (full recent usage events and dead-letter requeue are available via the REST API).
 
 ### Architecture
 
@@ -124,7 +124,7 @@ Gerencia aplicações de clientes, emissão e rotação de chaves de API com jan
 - **Medição de Uso**: Registra chamadas no gateway com código HTTP, latência medida em milissegundos, recurso e chave utilizada; os contadores de cota mensal (`usedCalls` / `remainingQuota`) contabilizam apenas chamadas aceitas (`< 400`), sem descontar rejeições `429`.
 - **Webhooks Assinados com Retry e DLQ**: Entregas enviam `X-Portal-Delivery`, `X-Portal-Event` e `X-Portal-Signature` (`t=<epochSeconds>,v1=<hmacSha256Hex>` sobre `<epochSeconds>.<payload>`), com claim `IN_PROGRESS` + lease antes do HTTP (fora da transação de banco), deduplicação de alertas de limite por janela/mês, proteção SSRF validando todos os IPs IPv4/IPv6 no cadastro e no envio (bloqueando loopback, RFC 1918, link-local/metadata, `0.0.0.0/8`, CGNAT `100.64.0.0/10`, IPv6 ULA `fc00::/7` e redirects) e reenfileiramento manual de dead-letters.
 - **Segurança Administrativa**: Filtro default-deny com `X-Admin-Key`, comparação em tempo constante, recusa de placeholders `<...>` no startup e normalização de URL contra bypass por encoding/path traversal (`UrlPathHelper`).
-- **Painel Angular 21**: Cadastro de aplicações, emissão/rotação/revogação de chaves, simulador de chamadas medidas no gateway, métricas de uso e eventos recentes, registro de webhooks e monitoramento/reenfileiramento de entregas.
+- **Painel Angular 21**: Cadastro de aplicações, emissão/rotação/revogação de chaves, simulador de chamadas medidas no gateway, acompanhamento do resumo mensal de uso, registro de webhooks e visualização do status das entregas recentes (a lista completa de eventos recentes e o reenfileiramento de dead-letters ficam disponíveis via API REST).
 
 ### Como Subir com Docker Compose
 

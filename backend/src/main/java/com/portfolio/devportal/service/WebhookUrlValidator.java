@@ -73,12 +73,16 @@ public final class WebhookUrlValidator {
             return isBlockedIpv4(bytes, 0);
         }
         if (addr instanceof Inet6Address && bytes.length == 16) {
-            // IPv4-mapped IPv6 (::ffff:0:0/96)
-            if (isIpv4MappedIpv6(bytes)) {
+            // IPv4-mapped IPv6 (::ffff:0:0/96) or deprecated IPv4-compatible IPv6 (::/96)
+            if (isIpv4MappedIpv6(bytes) || isIpv4CompatibleIpv6(bytes)) {
                 return isBlockedIpv4(bytes, 12);
             }
             int b0 = bytes[0] & 0xFF;
             int b1 = bytes[1] & 0xFF;
+            // 6to4 (2002::/16 — embeds an IPv4 address in bytes 2..5)
+            if (b0 == 0x20 && b1 == 0x02) {
+                return true;
+            }
             // Unique Local Address (fc00::/7 — covers fc00::/8 and fd00::/8)
             if ((b0 & 0xFE) == 0xFC) {
                 return true;
@@ -100,6 +104,13 @@ public final class WebhookUrlValidator {
             if (b[i] != 0) return false;
         }
         return (b[10] & 0xFF) == 0xFF && (b[11] & 0xFF) == 0xFF;
+    }
+
+    private static boolean isIpv4CompatibleIpv6(byte[] b) {
+        for (int i = 0; i < 12; i++) {
+            if (b[i] != 0) return false;
+        }
+        return true;
     }
 
     private static boolean isBlockedIpv4(byte[] b, int offset) {
